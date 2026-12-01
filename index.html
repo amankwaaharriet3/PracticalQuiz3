@@ -1,0 +1,967 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Solar System — A-Frame 3D</title>
+  <script src="script/aframe.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #02040a;
+      font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      color: #e8eefc;
+    }
+
+    .hud-panel {
+      position: fixed;
+      z-index: 20;
+      background: rgba(8, 13, 28, 0.72);
+      border: 1px solid rgba(140, 175, 255, 0.22);
+      border-radius: 12px;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+    }
+
+    #hud-header {
+      top: 14px;
+      left: 14px;
+      padding: 10px 14px;
+      max-width: 340px;
+    }
+
+    #hud-header h1 {
+      margin: 0 0 4px 0;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #ffffff;
+    }
+
+    #hud-header p {
+      margin: 0;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: #b7c6e6;
+    }
+
+    #hud-controls {
+      top: 14px;
+      right: 14px;
+      padding: 8px;
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    #hud-planets {
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 7px 10px;
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: center;
+      max-width: calc(100vw - 28px);
+    }
+
+    .hud-btn {
+      appearance: none;
+      border: 1px solid rgba(148, 182, 255, 0.25);
+      background: rgba(20, 31, 62, 0.65);
+      color: #e8eefc;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .hud-btn:hover {
+      background: rgba(56, 86, 158, 0.78);
+      border-color: rgba(173, 204, 255, 0.58);
+      transform: translateY(-1px);
+    }
+
+    .hud-btn.active {
+      background: rgba(74, 122, 232, 0.85);
+      border-color: #a9c7ff;
+      color: #ffffff;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    @media (max-width: 720px) {
+      #hud-header {
+        display: none;
+      }
+      .hud-btn {
+        font-size: 11px;
+        padding: 5px 8px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="hud-header" class="hud-panel">
+    <h1>Solar System (A-Frame 3D)</h1>
+    <p>
+      Drag to look &middot; <strong>WASD</strong> / Arrows to fly &middot;
+      Scroll to zoom &middot; Click a body below to focus
+    </p>
+  </div>
+
+  <div id="hud-controls" class="hud-panel">
+    <button id="btn-pause" class="hud-btn" type="button">Pause Orbits</button>
+    <button id="btn-speed" class="hud-btn" type="button">Speed: 1x</button>
+    <button id="btn-labels" class="hud-btn active" type="button">Labels: ON</button>
+    <button id="btn-reset" class="hud-btn" type="button">Overview</button>
+  </div>
+
+  <div id="hud-planets" class="hud-panel">
+    <button class="hud-btn planet-nav" data-target="sun" type="button"><span class="dot" style="background:#ffb830"></span>Sun</button>
+    <button class="hud-btn planet-nav" data-target="mercury" type="button"><span class="dot" style="background:#b5b0a8"></span>Mercury</button>
+    <button class="hud-btn planet-nav" data-target="venus" type="button"><span class="dot" style="background:#e8b968"></span>Venus</button>
+    <button class="hud-btn planet-nav" data-target="earth" type="button"><span class="dot" style="background:#4fa3ff"></span>Earth</button>
+    <button class="hud-btn planet-nav" data-target="moon" type="button"><span class="dot" style="background:#d2d6de"></span>Moon</button>
+    <button class="hud-btn planet-nav" data-target="mars" type="button"><span class="dot" style="background:#e26b44"></span>Mars</button>
+    <button class="hud-btn planet-nav" data-target="jupiter" type="button"><span class="dot" style="background:#dfae7d"></span>Jupiter</button>
+    <button class="hud-btn planet-nav" data-target="saturn" type="button"><span class="dot" style="background:#ebd197"></span>Saturn</button>
+    <button class="hud-btn planet-nav" data-target="uranus" type="button"><span class="dot" style="background:#7ce2ea"></span>Uranus</button>
+    <button class="hud-btn planet-nav" data-target="neptune" type="button"><span class="dot" style="background:#5483ff"></span>Neptune</button>
+  </div>
+
+  <script>
+    (function () {
+      const solarState = {
+        paused: false,
+        speedMultiplier: 1,
+        labelsVisible: true,
+        labels: []
+      };
+      window.SOLAR_STATE = solarState;
+
+      function applyColorSpace(tex) {
+        if (!tex) return;
+        if ('colorSpace' in tex && THREE.SRGBColorSpace) {
+          tex.colorSpace = THREE.SRGBColorSpace;
+        } else if ('encoding' in tex && THREE.sRGBEncoding) {
+          tex.encoding = THREE.sRGBEncoding;
+        }
+      }
+
+      // Billboarded crisp canvas label sprite so names stay visible & readable at any angle/offline
+      AFRAME.registerComponent('planet-label', {
+        schema: {
+          text: { type: 'string', default: '' },
+          color: { type: 'string', default: '#ffffff' },
+          baseScale: { type: 'number', default: 3.4 },
+          offsetY: { type: 'number', default: 1.5 }
+        },
+
+        init: function () {
+          this.camPos = new THREE.Vector3();
+          this.worldPos = new THREE.Vector3();
+
+          const canvas = document.createElement('canvas');
+          canvas.width = 512;
+          canvas.height = 144;
+          const ctx = canvas.getContext('2d');
+
+          const label = this.data.text;
+          const accent = this.data.color;
+
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+          // Pill badge sizing based on text width
+          ctx.font = '700 54px "Segoe UI", system-ui, -apple-system, sans-serif';
+          const textWidth = ctx.measureText(label).width;
+          const pillW = Math.min(490, Math.max(190, textWidth + 96));
+          const pillH = 92;
+          const pillX = (canvas.width - pillW) / 2;
+          const pillY = 16;
+          const radius = pillH / 2;
+
+          // Subtle drop shadow
+          ctx.save();
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
+          ctx.shadowBlur = 16;
+          ctx.shadowOffsetY = 4;
+
+          // Pill background
+          ctx.beginPath();
+          ctx.moveTo(pillX + radius, pillY);
+          ctx.lineTo(pillX + pillW - radius, pillY);
+          ctx.quadraticCurveTo(pillX + pillW, pillY, pillX + pillW, pillY + radius);
+          ctx.quadraticCurveTo(pillX + pillW, pillY + pillH, pillX + pillW - radius, pillY + pillH);
+          ctx.lineTo(pillX + radius, pillY + pillH);
+          ctx.quadraticCurveTo(pillX, pillY + pillH, pillX, pillY + radius);
+          ctx.quadraticCurveTo(pillX, pillY, pillX + radius, pillY);
+          ctx.closePath();
+
+          ctx.fillStyle = 'rgba(8, 14, 32, 0.84)';
+          ctx.fill();
+          ctx.restore();
+
+          // Accent border
+          ctx.lineWidth = 3.5;
+          ctx.strokeStyle = accent;
+          ctx.stroke();
+
+          // Glowing planet indicator dot
+          const dotX = pillX + 38;
+          const dotY = pillY + pillH / 2;
+          ctx.beginPath();
+          ctx.arc(dotX, dotY, 11, 0, Math.PI * 2);
+          ctx.fillStyle = accent;
+          ctx.fill();
+
+          // Label text
+          ctx.font = '700 52px "Segoe UI", system-ui, -apple-system, sans-serif';
+          ctx.textBaseline = 'middle';
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(label, dotX + 24, dotY + 2);
+
+          // Small pointer stem downward
+          ctx.beginPath();
+          ctx.moveTo(canvas.width / 2, pillY + pillH);
+          ctx.lineTo(canvas.width / 2, canvas.height - 6);
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = accent;
+          ctx.stroke();
+
+          const texture = new THREE.CanvasTexture(canvas);
+          applyColorSpace(texture);
+          texture.needsUpdate = true;
+
+          const material = new THREE.SpriteMaterial({
+            map: texture,
+            transparent: true,
+            depthTest: false,
+            depthWrite: false
+          });
+
+          const sprite = new THREE.Sprite(material);
+          sprite.center.set(0.5, 0.0);
+          sprite.renderOrder = 25;
+          sprite.position.set(0, this.data.offsetY, 0);
+          sprite.scale.set(this.data.baseScale * 2.2, this.data.baseScale * 0.62, 1);
+
+          this.sprite = sprite;
+          this.el.setObject3D('label-sprite', sprite);
+          solarState.labels.push(this);
+        },
+
+        remove: function () {
+          this.el.removeObject3D('label-sprite');
+          const idx = solarState.labels.indexOf(this);
+          if (idx !== -1) solarState.labels.splice(idx, 1);
+        },
+
+        tick: function () {
+          if (!this.sprite) return;
+          this.sprite.visible = solarState.labelsVisible;
+          if (!solarState.labelsVisible) return;
+
+          const camera = this.el.sceneEl && this.el.sceneEl.camera;
+          if (!camera) return;
+
+          camera.getWorldPosition(this.camPos);
+          this.sprite.getWorldPosition(this.worldPos);
+          const dist = this.camPos.distanceTo(this.worldPos);
+
+          // Keep distant outer-planet labels legible without blowing up up close
+          const factor = Math.max(0.55, Math.min(2.6, dist / 38));
+          const w = this.data.baseScale * 2.2 * factor;
+          const h = this.data.baseScale * 0.62 * factor;
+          this.sprite.scale.set(w, h, 1);
+        }
+      });
+
+      // Orbit revolution around parent center
+      AFRAME.registerComponent('solar-orbit', {
+        schema: {
+          speed: { type: 'number', default: 0.2 }, // radians per second
+          angle: { type: 'number', default: 0 }    // initial degrees
+        },
+
+        init: function () {
+          this.currentAngle = THREE.MathUtils.degToRad(this.data.angle);
+          this.el.object3D.rotation.y = this.currentAngle;
+        },
+
+        tick: function (time, delta) {
+          if (solarState.paused || !delta) return;
+          const dt = Math.min(delta, 100) / 1000;
+          this.currentAngle += this.data.speed * solarState.speedMultiplier * dt;
+          this.el.object3D.rotation.y = this.currentAngle;
+        }
+      });
+
+      // Axial spin on local Y
+      AFRAME.registerComponent('axial-spin', {
+        schema: {
+          speed: { type: 'number', default: 0.4 }
+        },
+
+        tick: function (time, delta) {
+          if (solarState.paused || !delta) return;
+          const dt = Math.min(delta, 100) / 1000;
+          this.el.object3D.rotation.y += this.data.speed * solarState.speedMultiplier * dt;
+        }
+      });
+
+      // Remap RingGeometry UVs radially so 1D horizontal ring strip wraps concentrically
+      AFRAME.registerComponent('radial-ring-uv', {
+        schema: {
+          inner: { type: 'number', default: 2.6 },
+          outer: { type: 'number', default: 5.0 }
+        },
+
+        init: function () {
+          const applyUVs = () => {
+            const mesh = this.el.getObject3D('mesh');
+            if (!mesh || !mesh.geometry) return;
+            const geom = mesh.geometry;
+            const pos = geom.attributes.position;
+            const uv = geom.attributes.uv;
+            const inner = this.data.inner;
+            const span = Math.max(0.0001, this.data.outer - inner);
+
+            for (let i = 0; i < pos.count; i++) {
+              const x = pos.getX(i);
+              const y = pos.getY(i);
+              const r = Math.hypot(x, y);
+              const u = Math.min(1, Math.max(0, (r - inner) / span));
+              uv.setXY(i, u, 0.5);
+            }
+            uv.needsUpdate = true;
+          };
+
+          if (this.el.getObject3D('mesh')) {
+            applyUVs();
+          } else {
+            this.el.addEventListener('object3dset', applyUVs);
+          }
+        }
+      });
+
+      // Procedural additive corona glow around the Sun
+      AFRAME.registerComponent('sun-glow', {
+        schema: {
+          size: { type: 'number', default: 19 }
+        },
+
+        init: function () {
+          const canvas = document.createElement('canvas');
+          canvas.width = 256;
+          canvas.height = 256;
+          const ctx = canvas.getContext('2d');
+          const grad = ctx.createRadialGradient(128, 128, 28, 128, 128, 128);
+          grad.addColorStop(0.0, 'rgba(255, 220, 120, 0.85)');
+          grad.addColorStop(0.32, 'rgba(255, 155, 45, 0.42)');
+          grad.addColorStop(0.68, 'rgba(255, 95, 15, 0.12)');
+          grad.addColorStop(1.0, 'rgba(255, 60, 0, 0.0)');
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, 256, 256);
+
+          const tex = new THREE.CanvasTexture(canvas);
+          applyColorSpace(tex);
+          const mat = new THREE.SpriteMaterial({
+            map: tex,
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+          });
+          const sprite = new THREE.Sprite(mat);
+          sprite.scale.set(this.data.size, this.data.size, 1);
+          this.el.setObject3D('sun-glow', sprite);
+        }
+      });
+
+      // Decode 2k_earth_normal_map.tif (Adobe Deflate + Horizontal Predictor) in pure browser JS
+      AFRAME.registerComponent('earth-normal-tiff', {
+        schema: {
+          src: { type: 'string', default: 'texture/2k_earth_normal_map.tif' }
+        },
+
+        init: function () {
+          if (typeof DecompressionStream === 'undefined') return;
+          this.loadTiffNormalMap().catch(() => {
+            // Silently ignore if opened via file:// without HTTP server
+          });
+        },
+
+        loadTiffNormalMap: async function () {
+          const res = await fetch(this.data.src);
+          if (!res.ok) return;
+          const buf = await res.arrayBuffer();
+          const view = new DataView(buf);
+          const bytes = new Uint8Array(buf);
+
+          const le = bytes[0] === 0x49 && bytes[1] === 0x49; // 'II'
+          const magic = view.getUint16(2, le);
+          if (magic !== 42) return;
+
+          const ifdOffset = view.getUint32(4, le);
+          const numEntries = view.getUint16(ifdOffset, le);
+
+          const readTagValues = (type, count, valOffset) => {
+            const sizes = { 1: 1, 3: 2, 4: 4 };
+            const elemSize = sizes[type] || 4;
+            const totalBytes = count * elemSize;
+            const start = totalBytes <= 4 ? valOffset : view.getUint32(valOffset, le);
+            const out = [];
+            for (let i = 0; i < count; i++) {
+              const off = start + i * elemSize;
+              if (type === 3) out.push(view.getUint16(off, le));
+              else if (type === 4) out.push(view.getUint32(off, le));
+              else out.push(view.getUint8(off));
+            }
+            return out;
+          };
+
+          let width = 0, height = 0, compression = 1, samples = 3;
+          let rowsPerStrip = 0, predictor = 1;
+          let stripOffsets = [], stripCounts = [];
+
+          for (let i = 0; i < numEntries; i++) {
+            const entry = ifdOffset + 2 + i * 12;
+            const tag = view.getUint16(entry, le);
+            const type = view.getUint16(entry + 2, le);
+            const count = view.getUint32(entry + 4, le);
+            const valField = entry + 8;
+
+            if (tag === 256) width = readTagValues(type, count, valField)[0];
+            else if (tag === 257) height = readTagValues(type, count, valField)[0];
+            else if (tag === 259) compression = readTagValues(type, count, valField)[0];
+            else if (tag === 273) stripOffsets = readTagValues(type, count, valField);
+            else if (tag === 277) samples = readTagValues(type, count, valField)[0];
+            else if (tag === 278) rowsPerStrip = readTagValues(type, count, valField)[0];
+            else if (tag === 279) stripCounts = readTagValues(type, count, valField);
+            else if (tag === 317) predictor = readTagValues(type, count, valField)[0];
+          }
+
+          if (!width || !height || compression !== 8 || !stripOffsets.length) return;
+
+          const rgba = new Uint8Array(width * height * 4);
+          let currentRow = 0;
+
+          for (let s = 0; s < stripOffsets.length; s++) {
+            const compressed = bytes.subarray(stripOffsets[s], stripOffsets[s] + stripCounts[s]);
+            const ds = new DecompressionStream('deflate');
+            const writer = ds.writable.getWriter();
+            writer.write(compressed);
+            writer.close();
+            const decompressed = new Uint8Array(await new Response(ds.readable).arrayBuffer());
+
+            const rowsInStrip = Math.min(rowsPerStrip || height, height - currentRow);
+            const rowBytes = width * samples;
+
+            for (let r = 0; r < rowsInStrip; r++) {
+              const srcBase = r * rowBytes;
+              if (predictor === 2) {
+                for (let x = 1; x < width; x++) {
+                  for (let c = 0; c < samples; c++) {
+                    const idx = srcBase + x * samples + c;
+                    decompressed[idx] = (decompressed[idx] + decompressed[idx - samples]) & 0xff;
+                  }
+                }
+              }
+
+              const dstBase = (currentRow + r) * width * 4;
+              for (let x = 0; x < width; x++) {
+                const si = srcBase + x * samples;
+                const di = dstBase + x * 4;
+                rgba[di] = decompressed[si];
+                rgba[di + 1] = decompressed[si + 1];
+                rgba[di + 2] = decompressed[si + 2];
+                rgba[di + 3] = 255;
+              }
+            }
+            currentRow += rowsInStrip;
+          }
+
+          const tex = new THREE.DataTexture(rgba, width, height, THREE.RGBAFormat);
+          tex.flipY = true;
+          tex.wrapS = THREE.RepeatWrapping;
+          tex.wrapT = THREE.ClampToEdgeWrapping;
+          tex.needsUpdate = true;
+
+          const applyNormal = () => {
+            const mesh = this.el.getObject3D('mesh');
+            if (!mesh || !mesh.material) return;
+            mesh.material.normalMap = tex;
+            mesh.material.normalScale = new THREE.Vector2(1.4, 1.4);
+            mesh.material.needsUpdate = true;
+          };
+
+          if (this.el.getObject3D('mesh')) applyNormal();
+          else this.el.addEventListener('object3dset', applyNormal);
+        }
+      });
+
+      // Mouse wheel zoom + smooth camera focus helper
+      AFRAME.registerComponent('space-camera', {
+        dependencies: ['look-controls'],
+
+        init: function () {
+          this.rig = document.getElementById('camera-rig');
+          this.targetRigPos = null;
+          this.targetLook = null;
+          this.focusId = null;
+          this.animating = false;
+
+          this.defaultPos = new THREE.Vector3(0, 38, 86);
+          this.defaultLook = new THREE.Vector3(0, 0, 0);
+
+          const initAim = () => this.aimAt(this.defaultLook);
+          initAim();
+          requestAnimationFrame(initAim);
+          if (this.el.sceneEl) {
+            this.el.sceneEl.addEventListener('loaded', initAim);
+          }
+
+          window.addEventListener('wheel', (e) => {
+            const cam = this.el.object3D;
+            const forward = new THREE.Vector3(0, 0, -1);
+            forward.applyQuaternion(cam.getWorldQuaternion(new THREE.Quaternion()));
+            const step = e.deltaY * -0.055;
+            this.rig.object3D.position.addScaledVector(forward, step);
+            this.animating = false;
+            this.focusId = null;
+          }, { passive: true });
+        },
+
+        aimAt: function (targetVec) {
+          const lc = this.el.components['look-controls'];
+          if (!lc || !lc.yawObject || !lc.pitchObject) return;
+          const pos = this.rig.object3D.position;
+          const dx = targetVec.x - pos.x;
+          const dy = targetVec.y - pos.y;
+          const dz = targetVec.z - pos.z;
+          const yaw = Math.atan2(-dx, -dz);
+          const horiz = Math.hypot(dx, dz);
+          const pitch = Math.atan2(dy, horiz);
+          lc.yawObject.rotation.y = yaw;
+          lc.pitchObject.rotation.x = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, pitch));
+        },
+
+        computeBodyTarget: function (id) {
+          const el = document.getElementById('body-' + id);
+          if (!el) return null;
+          const bodyPos = new THREE.Vector3();
+          el.object3D.getWorldPosition(bodyPos);
+
+          const radiusAttr = parseFloat(el.getAttribute('data-view-dist') || '8');
+          const dir = bodyPos.lengthSq() > 0.01
+            ? bodyPos.clone().normalize()
+            : new THREE.Vector3(0, 0, 1);
+
+          const camOffset = new THREE.Vector3(
+            dir.x * radiusAttr * 0.75 + radiusAttr * 0.55,
+            radiusAttr * 0.52,
+            dir.z * radiusAttr * 0.75 + radiusAttr * 0.85
+          );
+
+          return {
+            rigPos: bodyPos.clone().add(camOffset),
+            lookAt: bodyPos
+          };
+        },
+
+        focusBody: function (id) {
+          this.focusId = id;
+          if (id === 'overview') {
+            this.targetRigPos = this.defaultPos.clone();
+            this.targetLook = this.defaultLook.clone();
+            this.animating = true;
+            return;
+          }
+
+          const target = this.computeBodyTarget(id);
+          if (!target) return;
+          this.targetRigPos = target.rigPos;
+          this.targetLook = target.lookAt;
+          this.animating = true;
+        },
+
+        tick: function (time, delta) {
+          if (!this.animating) return;
+          if (this.focusId && this.focusId !== 'overview') {
+            const live = this.computeBodyTarget(this.focusId);
+            if (live) {
+              this.targetRigPos = live.rigPos;
+              this.targetLook = live.lookAt;
+            }
+          }
+          if (!this.targetRigPos || !this.targetLook) return;
+          const alpha = Math.min(1, (delta || 16) / 240);
+          this.rig.object3D.position.lerp(this.targetRigPos, alpha);
+          this.aimAt(this.targetLook);
+          if (this.rig.object3D.position.distanceTo(this.targetRigPos) < 0.08) {
+            this.rig.object3D.position.copy(this.targetRigPos);
+            this.aimAt(this.targetLook);
+            this.animating = false;
+          }
+        }
+      });
+    })();
+  </script>
+
+  <a-scene
+    background="color: #02040a"
+    renderer="antialias: true; colorManagement: true; sortObjects: true"
+    cursor="rayOrigin: mouse"
+    raycaster="objects: .clickable"
+    vr-mode-ui="enabled: true"
+  >
+    <a-assets timeout="15000">
+      <img id="tex-sun" src="texture/2k_sun.jpg" />
+      <img id="tex-mercury" src="texture/2k_mercury.jpg" />
+      <img id="tex-venus-surface" src="texture/2k_venus_surface.jpg" />
+      <img id="tex-venus-atmosphere" src="texture/2k_venus_atmosphere.jpg" />
+      <img id="tex-earth" src="texture/2k_earth_daymap.jpg" />
+      <img id="tex-moon" src="texture/2k_moon.jpg" />
+      <img id="tex-mars" src="texture/2k_mars.jpg" />
+      <img id="tex-jupiter" src="texture/2k_jupiter.jpg" />
+      <img id="tex-saturn" src="texture/2k_saturn.jpg" />
+      <img id="tex-saturn-ring" src="texture/2k_saturn_ring_alpha.png" />
+      <img id="tex-uranus" src="texture/2k_uranus.jpg" />
+      <img id="tex-neptune" src="texture/2k_neptune.jpg" />
+      <img id="tex-stars-milky-way" src="texture/2k_stars_milky_way.jpg" />
+      <img id="tex-stars" src="texture/2k_stars.jpg" />
+    </a-assets>
+
+    <!-- Deep Space Skybox using both Milky Way and Starfield textures -->
+    <a-sky src="#tex-stars-milky-way" radius="450" segments-width="64" segments-height="32"></a-sky>
+    <a-sphere
+      src="#tex-stars"
+      radius="420"
+      segments-width="48"
+      segments-height="24"
+      material="shader: flat; side: back; transparent: true; opacity: 0.42; blending: additive; depthWrite: false"
+      axial-spin="speed: 0.004"
+    ></a-sphere>
+
+    <!-- Lighting: Solar Point Light + Soft Space Ambient -->
+    <a-light type="ambient" color="#b6c9ee" intensity="0.42"></a-light>
+    <a-light type="point" color="#fff3dc" intensity="2.8" distance="0" decay="0" position="0 0 0"></a-light>
+
+    <!-- Camera Rig -->
+    <a-entity id="camera-rig" position="0 38 86">
+      <a-camera
+        id="main-camera"
+        position="0 0 0"
+        fov="65"
+        near="0.2"
+        far="1200"
+        look-controls="pointerLockEnabled: false"
+        wasd-controls="acceleration: 65"
+        space-camera
+      ></a-camera>
+    </a-entity>
+
+    <!-- SUN -->
+    <a-entity id="body-sun" position="0 0 0" data-view-dist="16" sun-glow="size: 20">
+      <a-sphere
+        class="clickable"
+        data-focus="sun"
+        radius="5.5"
+        segments-width="64"
+        segments-height="32"
+        material="shader: flat; src: #tex-sun"
+        axial-spin="speed: 0.12"
+      ></a-sphere>
+      <a-entity planet-label="text: Sun; color: #ffb830; baseScale: 3.4; offsetY: 5.9"></a-entity>
+    </a-entity>
+
+    <!-- ORBITAL PATH GUIDES -->
+    <a-ring rotation="-90 0 0" radius-inner="9.46" radius-outer="9.54" segments-theta="128" material="shader: flat; color: #6c88b8; opacity: 0.24; transparent: true; side: double"></a-ring>
+    <a-ring rotation="-90 0 0" radius-inner="13.46" radius-outer="13.54" segments-theta="128" material="shader: flat; color: #6c88b8; opacity: 0.24; transparent: true; side: double"></a-ring>
+    <a-ring rotation="-90 0 0" radius-inner="18.46" radius-outer="18.54" segments-theta="128" material="shader: flat; color: #6c88b8; opacity: 0.24; transparent: true; side: double"></a-ring>
+    <a-ring rotation="-90 0 0" radius-inner="23.96" radius-outer="24.04" segments-theta="128" material="shader: flat; color: #6c88b8; opacity: 0.22; transparent: true; side: double"></a-ring>
+    <a-ring rotation="-90 0 0" radius-inner="32.45" radius-outer="32.55" segments-theta="160" material="shader: flat; color: #6c88b8; opacity: 0.22; transparent: true; side: double"></a-ring>
+    <a-ring rotation="-90 0 0" radius-inner="42.95" radius-outer="43.05" segments-theta="180" material="shader: flat; color: #6c88b8; opacity: 0.22; transparent: true; side: double"></a-ring>
+    <a-ring rotation="-90 0 0" radius-inner="53.45" radius-outer="53.55" segments-theta="200" material="shader: flat; color: #6c88b8; opacity: 0.2; transparent: true; side: double"></a-ring>
+    <a-ring rotation="-90 0 0" radius-inner="62.45" radius-outer="62.55" segments-theta="220" material="shader: flat; color: #6c88b8; opacity: 0.2; transparent: true; side: double"></a-ring>
+
+    <!-- MERCURY -->
+    <a-entity solar-orbit="speed: 0.24; angle: 28">
+      <a-entity id="body-mercury" position="0 0 9.5" data-view-dist="3.2">
+        <a-sphere
+          class="clickable"
+          data-focus="mercury"
+          radius="0.58"
+          segments-width="48"
+          segments-height="24"
+          material="src: #tex-mercury; roughness: 0.92; metalness: 0.05"
+          axial-spin="speed: 0.18"
+        ></a-sphere>
+        <a-entity planet-label="text: Mercury; color: #c7c2ba; baseScale: 2.3; offsetY: 0.95"></a-entity>
+      </a-entity>
+    </a-entity>
+
+    <!-- VENUS (Surface + Rotating Cloud Atmosphere) -->
+    <a-entity solar-orbit="speed: 0.17; angle: 122">
+      <a-entity id="body-venus" position="0 0 13.5" data-view-dist="4.2">
+        <a-entity rotation="0 0 177.4">
+          <a-sphere
+            class="clickable"
+            data-focus="venus"
+            radius="0.96"
+            segments-width="48"
+            segments-height="24"
+            material="src: #tex-venus-surface; roughness: 0.85; metalness: 0.05"
+            axial-spin="speed: -0.08"
+          ></a-sphere>
+          <a-sphere
+            radius="1.0"
+            segments-width="48"
+            segments-height="24"
+            material="src: #tex-venus-atmosphere; transparent: true; opacity: 0.62; roughness: 0.8"
+            axial-spin="speed: -0.22"
+          ></a-sphere>
+        </a-entity>
+        <a-entity planet-label="text: Venus; color: #f0c274; baseScale: 2.4; offsetY: 1.35"></a-entity>
+      </a-entity>
+    </a-entity>
+
+    <!-- EARTH + MOON -->
+    <a-entity solar-orbit="speed: 0.125; angle: -34">
+      <a-entity id="body-earth" position="0 0 18.5" data-view-dist="5.2">
+        <a-entity rotation="0 0 23.4">
+          <a-sphere
+            class="clickable"
+            data-focus="earth"
+            radius="1.08"
+            segments-width="64"
+            segments-height="32"
+            material="src: #tex-earth; roughness: 0.68; metalness: 0.08"
+            earth-normal-tiff="src: texture/2k_earth_normal_map.tif"
+            axial-spin="speed: 0.75"
+          ></a-sphere>
+        </a-entity>
+        <a-entity planet-label="text: Earth; color: #54a8ff; baseScale: 2.55; offsetY: 1.45"></a-entity>
+
+        <!-- Moon Orbit Ring & Moon -->
+        <a-ring rotation="-90 0 0" radius-inner="2.38" radius-outer="2.42" segments-theta="64" material="shader: flat; color: #9db0d8; opacity: 0.22; transparent: true; side: double"></a-ring>
+        <a-entity solar-orbit="speed: 0.95; angle: 55">
+          <a-entity id="body-moon" position="0 0 2.4" data-view-dist="2.4">
+            <a-sphere
+              class="clickable"
+              data-focus="moon"
+              radius="0.32"
+              segments-width="32"
+              segments-height="16"
+              material="src: #tex-moon; roughness: 0.95; metalness: 0.02"
+              axial-spin="speed: 0.3"
+            ></a-sphere>
+            <a-entity planet-label="text: Moon; color: #d8dce6; baseScale: 1.75; offsetY: 0.55"></a-entity>
+          </a-entity>
+        </a-entity>
+      </a-entity>
+    </a-entity>
+
+    <!-- MARS -->
+    <a-entity solar-orbit="speed: 0.095; angle: 66">
+      <a-entity id="body-mars" position="0 0 24.0" data-view-dist="3.8">
+        <a-entity rotation="0 0 25.2">
+          <a-sphere
+            class="clickable"
+            data-focus="mars"
+            radius="0.74"
+            segments-width="48"
+            segments-height="24"
+            material="src: #tex-mars; roughness: 0.9; metalness: 0.04"
+            axial-spin="speed: 0.72"
+          ></a-sphere>
+        </a-entity>
+        <a-entity planet-label="text: Mars; color: #ee764e; baseScale: 2.45; offsetY: 1.1"></a-entity>
+      </a-entity>
+    </a-entity>
+
+    <!-- JUPITER -->
+    <a-entity solar-orbit="speed: 0.052; angle: -115">
+      <a-entity id="body-jupiter" position="0 0 32.5" data-view-dist="9.2">
+        <a-entity rotation="0 0 3.1">
+          <a-sphere
+            class="clickable"
+            data-focus="jupiter"
+            radius="2.55"
+            segments-width="64"
+            segments-height="32"
+            material="src: #tex-jupiter; roughness: 0.76; metalness: 0.04"
+            axial-spin="speed: 1.35"
+          ></a-sphere>
+        </a-entity>
+        <a-entity planet-label="text: Jupiter; color: #e5b786; baseScale: 2.85; offsetY: 2.95"></a-entity>
+      </a-entity>
+    </a-entity>
+
+    <!-- SATURN + RING -->
+    <a-entity solar-orbit="speed: 0.036; angle: 24">
+      <a-entity id="body-saturn" position="0 0 43.0" data-view-dist="11.5">
+        <a-entity rotation="0 0 26.7">
+          <a-sphere
+            class="clickable"
+            data-focus="saturn"
+            radius="2.1"
+            segments-width="64"
+            segments-height="32"
+            material="src: #tex-saturn; roughness: 0.78; metalness: 0.04"
+            axial-spin="speed: 1.15"
+          ></a-sphere>
+          <a-ring
+            radius-inner="2.65"
+            radius-outer="5.0"
+            segments-theta="128"
+            segments-phi="4"
+            rotation="-90 0 0"
+            material="src: #tex-saturn-ring; transparent: true; side: double; roughness: 0.85; alphaTest: 0.02"
+            radial-ring-uv="inner: 2.65; outer: 5.0"
+          ></a-ring>
+        </a-entity>
+        <a-entity planet-label="text: Saturn; color: #f0d79c; baseScale: 2.85; offsetY: 2.55"></a-entity>
+      </a-entity>
+    </a-entity>
+
+    <!-- URANUS -->
+    <a-entity solar-orbit="speed: 0.024; angle: 126">
+      <a-entity id="body-uranus" position="0 0 53.5" data-view-dist="6.5">
+        <a-entity rotation="0 0 97.8">
+          <a-sphere
+            class="clickable"
+            data-focus="uranus"
+            radius="1.45"
+            segments-width="48"
+            segments-height="24"
+            material="src: #tex-uranus; roughness: 0.72; metalness: 0.04"
+            axial-spin="speed: -0.85"
+          ></a-sphere>
+        </a-entity>
+        <a-entity planet-label="text: Uranus; color: #84eaf2; baseScale: 2.75; offsetY: 1.85"></a-entity>
+      </a-entity>
+    </a-entity>
+
+    <!-- NEPTUNE -->
+    <a-entity solar-orbit="speed: 0.018; angle: -66">
+      <a-entity id="body-neptune" position="0 0 62.5" data-view-dist="6.5">
+        <a-entity rotation="0 0 28.3">
+          <a-sphere
+            class="clickable"
+            data-focus="neptune"
+            radius="1.4"
+            segments-width="48"
+            segments-height="24"
+            material="src: #tex-neptune; roughness: 0.72; metalness: 0.04"
+            axial-spin="speed: 0.9"
+          ></a-sphere>
+        </a-entity>
+        <a-entity planet-label="text: Neptune; color: #6391ff; baseScale: 2.75; offsetY: 1.8"></a-entity>
+      </a-entity>
+    </a-entity>
+  </a-scene>
+
+  <script>
+    (function () {
+      const btnPause = document.getElementById('btn-pause');
+      const btnSpeed = document.getElementById('btn-speed');
+      const btnLabels = document.getElementById('btn-labels');
+      const btnReset = document.getElementById('btn-reset');
+      const planetButtons = document.querySelectorAll('.planet-nav');
+      const speeds = [0.5, 1, 2, 4];
+      let speedIndex = 1;
+
+      function getSpaceCamera() {
+        const camEl = document.getElementById('main-camera');
+        return camEl && camEl.components['space-camera'];
+      }
+
+      function togglePause() {
+        window.SOLAR_STATE.paused = !window.SOLAR_STATE.paused;
+        btnPause.textContent = window.SOLAR_STATE.paused ? 'Resume Orbits' : 'Pause Orbits';
+        btnPause.classList.toggle('active', window.SOLAR_STATE.paused);
+      }
+
+      function toggleLabels() {
+        window.SOLAR_STATE.labelsVisible = !window.SOLAR_STATE.labelsVisible;
+        btnLabels.textContent = window.SOLAR_STATE.labelsVisible ? 'Labels: ON' : 'Labels: OFF';
+        btnLabels.classList.toggle('active', window.SOLAR_STATE.labelsVisible);
+      }
+
+      btnPause.addEventListener('click', togglePause);
+      btnLabels.addEventListener('click', toggleLabels);
+
+      btnSpeed.addEventListener('click', () => {
+        speedIndex = (speedIndex + 1) % speeds.length;
+        window.SOLAR_STATE.speedMultiplier = speeds[speedIndex];
+        btnSpeed.textContent = 'Speed: ' + speeds[speedIndex] + 'x';
+      });
+
+      btnReset.addEventListener('click', () => {
+        planetButtons.forEach((b) => b.classList.remove('active'));
+        const sc = getSpaceCamera();
+        if (sc) sc.focusBody('overview');
+      });
+
+      planetButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          planetButtons.forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          const sc = getSpaceCamera();
+          if (sc) sc.focusBody(btn.getAttribute('data-target'));
+        });
+      });
+
+      // Click directly on any planet or Sun in the 3D scene to focus
+      document.querySelectorAll('.clickable[data-focus]').forEach((el) => {
+        el.addEventListener('click', () => {
+          const id = el.getAttribute('data-focus');
+          planetButtons.forEach((b) => {
+            b.classList.toggle('active', b.getAttribute('data-target') === id);
+          });
+          const sc = getSpaceCamera();
+          if (sc) sc.focusBody(id);
+        });
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space') {
+          e.preventDefault();
+          togglePause();
+        } else if (e.key === 'l' || e.key === 'L') {
+          toggleLabels();
+        } else if (e.key === 'r' || e.key === 'R') {
+          btnReset.click();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
