@@ -34,38 +34,6 @@
       box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
     }
 
-    #hud-header {
-      top: 14px;
-      left: 14px;
-      padding: 10px 14px;
-      max-width: 340px;
-    }
-
-    #hud-header h1 {
-      margin: 0 0 4px 0;
-      font-size: 15px;
-      font-weight: 700;
-      letter-spacing: 0.04em;
-      color: #ffffff;
-    }
-
-    #hud-header p {
-      margin: 0;
-      font-size: 11.5px;
-      line-height: 1.45;
-      color: #b7c6e6;
-    }
-
-    #hud-controls {
-      top: 14px;
-      right: 14px;
-      padding: 8px;
-      display: flex;
-      gap: 6px;
-      align-items: center;
-      flex-wrap: wrap;
-    }
-
     #hud-planets {
       bottom: 14px;
       left: 50%;
@@ -116,9 +84,6 @@
     }
 
     @media (max-width: 720px) {
-      #hud-header {
-        display: none;
-      }
       .hud-btn {
         font-size: 11px;
         padding: 5px 8px;
@@ -127,23 +92,8 @@
   </style>
 </head>
 <body>
-  <div id="hud-header" class="hud-panel">
-    <h1>Solar System (A-Frame 3D)</h1>
-    <p>
-      Drag to orbit &middot; Right-drag or <strong>WASD</strong> to pan &middot;
-      Scroll to zoom &middot; Click a body to focus
-    </p>
-  </div>
-
-  <div id="hud-controls" class="hud-panel">
-    <button id="btn-pause" class="hud-btn" type="button">Pause Orbits</button>
-    <button id="btn-speed" class="hud-btn" type="button">Speed: 1x</button>
-    <button id="btn-orbits" class="hud-btn active" type="button">Orbits: ON</button>
-    <button id="btn-labels" class="hud-btn active" type="button">Labels: ON</button>
-    <button id="btn-reset" class="hud-btn" type="button">Overview</button>
-  </div>
-
   <div id="hud-planets" class="hud-panel">
+    <button id="btn-overview" class="hud-btn active" type="button">Overview</button>
     <button class="hud-btn planet-nav" data-target="sun" type="button"><span class="dot" style="background:#ffb830"></span>Sun</button>
     <button class="hud-btn planet-nav" data-target="mercury" type="button"><span class="dot" style="background:#b5b0a8"></span>Mercury</button>
     <button class="hud-btn planet-nav" data-target="venus" type="button"><span class="dot" style="background:#e8b968"></span>Venus</button>
@@ -159,11 +109,6 @@
   <script>
     (function () {
       const solarState = {
-        paused: false,
-        speedMultiplier: 1,
-        labelsVisible: true,
-        orbitsVisible: true,
-        labels: [],
         dragged: false
       };
       window.SOLAR_STATE = solarState;
@@ -277,19 +222,15 @@
 
           this.sprite = sprite;
           this.el.setObject3D('label-sprite', sprite);
-          solarState.labels.push(this);
         },
 
         remove: function () {
           this.el.removeObject3D('label-sprite');
-          const idx = solarState.labels.indexOf(this);
-          if (idx !== -1) solarState.labels.splice(idx, 1);
         },
 
         tick: function () {
           if (!this.sprite) return;
-          this.sprite.visible = solarState.labelsVisible;
-          if (!solarState.labelsVisible) return;
+          this.sprite.visible = true;
 
           const camera = this.el.sceneEl && this.el.sceneEl.camera;
           if (!camera) return;
@@ -306,7 +247,7 @@
         }
       });
 
-      // Orbit revolution around parent center
+      // Orbit revolution around parent center at fixed distinct planetary speed
       AFRAME.registerComponent('solar-orbit', {
         schema: {
           speed: { type: 'number', default: 0.2 }, // radians per second
@@ -319,9 +260,9 @@
         },
 
         tick: function (time, delta) {
-          if (solarState.paused || !delta) return;
+          if (!delta) return;
           const dt = Math.min(delta, 100) / 1000;
-          this.currentAngle += this.data.speed * solarState.speedMultiplier * dt;
+          this.currentAngle += this.data.speed * dt;
           this.el.object3D.rotation.y = this.currentAngle;
         }
       });
@@ -333,9 +274,9 @@
         },
 
         tick: function (time, delta) {
-          if (solarState.paused || !delta) return;
+          if (!delta) return;
           const dt = Math.min(delta, 100) / 1000;
-          this.el.object3D.rotation.y += this.data.speed * solarState.speedMultiplier * dt;
+          this.el.object3D.rotation.y += this.data.speed * dt;
         }
       });
 
@@ -535,7 +476,7 @@
           this.target = new THREE.Vector3(0, 0, 0);
           this.desiredTarget = new THREE.Vector3(0, 0, 0);
 
-          this.defaultSpherical = { radius: 132, phi: 1.02, theta: 0.0 };
+          this.defaultSpherical = { radius: 150, phi: 0.90, theta: 0.0 };
           this.spherical = { ...this.defaultSpherical };
           this.desiredSpherical = { ...this.defaultSpherical };
 
@@ -585,7 +526,7 @@
               }
 
               if (this.dragMode === 'orbit') {
-                this.desiredSpherical.theta -= dx * 0.0055;
+                this.desiredSpherical.theta += dx * 0.0055;
                 this.desiredSpherical.phi = Math.max(
                   0.08,
                   Math.min(Math.PI - 0.08, this.desiredSpherical.phi - dy * 0.0055)
@@ -602,7 +543,7 @@
 
             canvas.addEventListener('wheel', (e) => {
               e.preventDefault();
-              const zoomScale = Math.exp(e.deltaY * 0.0011);
+              const zoomScale = Math.exp(-e.deltaY * 0.0011);
               this.desiredSpherical.radius = Math.max(
                 1.2,
                 Math.min(340, this.desiredSpherical.radius * zoomScale)
@@ -630,7 +571,7 @@
           const cam = this.el.object3D;
           const right = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion);
           const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
-          this.desiredTarget.addScaledVector(right, -dx * panSpeed);
+          this.desiredTarget.addScaledVector(right, dx * panSpeed);
           this.desiredTarget.addScaledVector(up, dy * panSpeed);
         },
 
@@ -782,7 +723,7 @@
     <!-- Orbit Camera -->
     <a-camera
       id="main-camera"
-      position="0 69 112.5"
+      position="0 93.2 117.5"
       fov="58"
       near="0.2"
       far="1400"
@@ -816,7 +757,7 @@
     <a-torus class="orbit-path" rotation="90 0 0" radius="62.5" radius-tubular="0.095" segments-radial="6" segments-tubular="240" material="shader: flat; color: #82b4ff; opacity: 0.55; transparent: true"></a-torus>
 
     <!-- MERCURY -->
-    <a-entity solar-orbit="speed: 0.24; angle: 28">
+    <a-entity solar-orbit="speed: 0.65; angle: 35">
       <a-entity id="body-mercury" position="0 0 9.5" data-view-dist="3.2">
         <a-sphere
           class="clickable"
@@ -825,14 +766,14 @@
           segments-width="48"
           segments-height="24"
           material="src: #tex-mercury; roughness: 0.92; metalness: 0.05"
-          axial-spin="speed: 0.18"
+          axial-spin="speed: 0.28"
         ></a-sphere>
         <a-entity planet-label="text: Mercury; color: #c7c2ba; baseScale: 2.3; offsetY: 0.95"></a-entity>
       </a-entity>
     </a-entity>
 
     <!-- VENUS (Surface + Rotating Cloud Atmosphere) -->
-    <a-entity solar-orbit="speed: 0.17; angle: 122">
+    <a-entity solar-orbit="speed: 0.42; angle: 145">
       <a-entity id="body-venus" position="0 0 13.5" data-view-dist="4.2">
         <a-entity rotation="0 0 177.4">
           <a-sphere
@@ -842,14 +783,14 @@
             segments-width="48"
             segments-height="24"
             material="src: #tex-venus-surface; roughness: 0.85; metalness: 0.05"
-            axial-spin="speed: -0.08"
+            axial-spin="speed: -0.1"
           ></a-sphere>
           <a-sphere
             radius="1.0"
             segments-width="48"
             segments-height="24"
             material="src: #tex-venus-atmosphere; transparent: true; opacity: 0.62; roughness: 0.8"
-            axial-spin="speed: -0.22"
+            axial-spin="speed: -0.25"
           ></a-sphere>
         </a-entity>
         <a-entity planet-label="text: Venus; color: #f0c274; baseScale: 2.4; offsetY: 1.35"></a-entity>
@@ -857,7 +798,7 @@
     </a-entity>
 
     <!-- EARTH + MOON -->
-    <a-entity solar-orbit="speed: 0.125; angle: -34">
+    <a-entity solar-orbit="speed: 0.28; angle: -42">
       <a-entity id="body-earth" position="0 0 18.5" data-view-dist="5.2">
         <a-entity rotation="0 0 23.4">
           <a-sphere
@@ -868,14 +809,14 @@
             segments-height="32"
             material="src: #tex-earth; roughness: 0.68; metalness: 0.08"
             earth-normal-tiff="src: texture/2k_earth_normal_map.tif"
-            axial-spin="speed: 0.75"
+            axial-spin="speed: 0.85"
           ></a-sphere>
         </a-entity>
         <a-entity planet-label="text: Earth; color: #54a8ff; baseScale: 2.55; offsetY: 1.45"></a-entity>
 
         <!-- Moon Orbit Ring & Moon -->
         <a-torus class="orbit-path" rotation="90 0 0" radius="2.4" radius-tubular="0.025" segments-radial="6" segments-tubular="72" material="shader: flat; color: #b8c8e8; opacity: 0.58; transparent: true"></a-torus>
-        <a-entity solar-orbit="speed: 0.95; angle: 55">
+        <a-entity solar-orbit="speed: 1.45; angle: 55">
           <a-entity id="body-moon" position="0 0 2.4" data-view-dist="2.4">
             <a-sphere
               class="clickable"
@@ -884,7 +825,7 @@
               segments-width="32"
               segments-height="16"
               material="src: #tex-moon; roughness: 0.95; metalness: 0.02"
-              axial-spin="speed: 0.3"
+              axial-spin="speed: 0.35"
             ></a-sphere>
             <a-entity planet-label="text: Moon; color: #d8dce6; baseScale: 1.75; offsetY: 0.55"></a-entity>
           </a-entity>
@@ -893,7 +834,7 @@
     </a-entity>
 
     <!-- MARS -->
-    <a-entity solar-orbit="speed: 0.095; angle: 66">
+    <a-entity solar-orbit="speed: 0.19; angle: 75">
       <a-entity id="body-mars" position="0 0 24.0" data-view-dist="3.8">
         <a-entity rotation="0 0 25.2">
           <a-sphere
@@ -903,7 +844,7 @@
             segments-width="48"
             segments-height="24"
             material="src: #tex-mars; roughness: 0.9; metalness: 0.04"
-            axial-spin="speed: 0.72"
+            axial-spin="speed: 0.82"
           ></a-sphere>
         </a-entity>
         <a-entity planet-label="text: Mars; color: #ee764e; baseScale: 2.45; offsetY: 1.1"></a-entity>
@@ -911,7 +852,7 @@
     </a-entity>
 
     <!-- JUPITER -->
-    <a-entity solar-orbit="speed: 0.052; angle: -115">
+    <a-entity solar-orbit="speed: 0.11; angle: -125">
       <a-entity id="body-jupiter" position="0 0 32.5" data-view-dist="9.2">
         <a-entity rotation="0 0 3.1">
           <a-sphere
@@ -921,7 +862,7 @@
             segments-width="64"
             segments-height="32"
             material="src: #tex-jupiter; roughness: 0.76; metalness: 0.04"
-            axial-spin="speed: 1.35"
+            axial-spin="speed: 1.45"
           ></a-sphere>
         </a-entity>
         <a-entity planet-label="text: Jupiter; color: #e5b786; baseScale: 2.85; offsetY: 2.95"></a-entity>
@@ -929,7 +870,7 @@
     </a-entity>
 
     <!-- SATURN + RING -->
-    <a-entity solar-orbit="speed: 0.036; angle: 24">
+    <a-entity solar-orbit="speed: 0.075; angle: 28">
       <a-entity id="body-saturn" position="0 0 43.0" data-view-dist="11.5">
         <a-entity rotation="0 0 26.7">
           <a-sphere
@@ -939,7 +880,7 @@
             segments-width="64"
             segments-height="32"
             material="src: #tex-saturn; roughness: 0.78; metalness: 0.04"
-            axial-spin="speed: 1.15"
+            axial-spin="speed: 1.25"
           ></a-sphere>
           <a-ring
             radius-inner="2.65"
@@ -956,7 +897,7 @@
     </a-entity>
 
     <!-- URANUS -->
-    <a-entity solar-orbit="speed: 0.024; angle: 126">
+    <a-entity solar-orbit="speed: 0.048; angle: 115">
       <a-entity id="body-uranus" position="0 0 53.5" data-view-dist="6.5">
         <a-entity rotation="0 0 97.8">
           <a-sphere
@@ -966,7 +907,7 @@
             segments-width="48"
             segments-height="24"
             material="src: #tex-uranus; roughness: 0.72; metalness: 0.04"
-            axial-spin="speed: -0.85"
+            axial-spin="speed: -0.95"
           ></a-sphere>
         </a-entity>
         <a-entity planet-label="text: Uranus; color: #84eaf2; baseScale: 2.75; offsetY: 1.85"></a-entity>
@@ -974,7 +915,7 @@
     </a-entity>
 
     <!-- NEPTUNE -->
-    <a-entity solar-orbit="speed: 0.018; angle: -66">
+    <a-entity solar-orbit="speed: 0.032; angle: -78">
       <a-entity id="body-neptune" position="0 0 62.5" data-view-dist="6.5">
         <a-entity rotation="0 0 28.3">
           <a-sphere
@@ -984,7 +925,7 @@
             segments-width="48"
             segments-height="24"
             material="src: #tex-neptune; roughness: 0.72; metalness: 0.04"
-            axial-spin="speed: 0.9"
+            axial-spin="speed: 0.98"
           ></a-sphere>
         </a-entity>
         <a-entity planet-label="text: Neptune; color: #6391ff; baseScale: 2.75; offsetY: 1.8"></a-entity>
@@ -994,60 +935,28 @@
 
   <script>
     (function () {
-      const btnPause = document.getElementById('btn-pause');
-      const btnSpeed = document.getElementById('btn-speed');
-      const btnOrbits = document.getElementById('btn-orbits');
-      const btnLabels = document.getElementById('btn-labels');
-      const btnReset = document.getElementById('btn-reset');
+      const btnOverview = document.getElementById('btn-overview');
       const planetButtons = document.querySelectorAll('.planet-nav');
-      const orbitPaths = document.querySelectorAll('.orbit-path');
-      const speeds = [0.5, 1, 2, 4];
-      let speedIndex = 1;
 
       function getOrbitCamera() {
         const camEl = document.getElementById('main-camera');
         return camEl && camEl.components['solar-orbit-camera'];
       }
 
-      function togglePause() {
-        window.SOLAR_STATE.paused = !window.SOLAR_STATE.paused;
-        btnPause.textContent = window.SOLAR_STATE.paused ? 'Resume Orbits' : 'Pause Orbits';
-        btnPause.classList.toggle('active', window.SOLAR_STATE.paused);
-      }
-
-      function toggleOrbits() {
-        window.SOLAR_STATE.orbitsVisible = !window.SOLAR_STATE.orbitsVisible;
-        btnOrbits.textContent = window.SOLAR_STATE.orbitsVisible ? 'Orbits: ON' : 'Orbits: OFF';
-        btnOrbits.classList.toggle('active', window.SOLAR_STATE.orbitsVisible);
-        orbitPaths.forEach((el) => {
-          el.setAttribute('visible', window.SOLAR_STATE.orbitsVisible);
-        });
-      }
-
-      function toggleLabels() {
-        window.SOLAR_STATE.labelsVisible = !window.SOLAR_STATE.labelsVisible;
-        btnLabels.textContent = window.SOLAR_STATE.labelsVisible ? 'Labels: ON' : 'Labels: OFF';
-        btnLabels.classList.toggle('active', window.SOLAR_STATE.labelsVisible);
-      }
-
-      btnPause.addEventListener('click', togglePause);
-      btnOrbits.addEventListener('click', toggleOrbits);
-      btnLabels.addEventListener('click', toggleLabels);
-
-      btnSpeed.addEventListener('click', () => {
-        speedIndex = (speedIndex + 1) % speeds.length;
-        window.SOLAR_STATE.speedMultiplier = speeds[speedIndex];
-        btnSpeed.textContent = 'Speed: ' + speeds[speedIndex] + 'x';
-      });
-
-      btnReset.addEventListener('click', () => {
+      function selectOverview() {
         planetButtons.forEach((b) => b.classList.remove('active'));
+        if (btnOverview) btnOverview.classList.add('active');
         const cam = getOrbitCamera();
         if (cam) cam.focusBody('overview');
-      });
+      }
+
+      if (btnOverview) {
+        btnOverview.addEventListener('click', selectOverview);
+      }
 
       planetButtons.forEach((btn) => {
         btn.addEventListener('click', () => {
+          if (btnOverview) btnOverview.classList.remove('active');
           planetButtons.forEach((b) => b.classList.remove('active'));
           btn.classList.add('active');
           const cam = getOrbitCamera();
@@ -1060,6 +969,7 @@
         el.addEventListener('click', () => {
           if (window.SOLAR_STATE.dragged) return;
           const id = el.getAttribute('data-focus');
+          if (btnOverview) btnOverview.classList.remove('active');
           planetButtons.forEach((b) => {
             b.classList.toggle('active', b.getAttribute('data-target') === id);
           });
@@ -1069,15 +979,8 @@
       });
 
       window.addEventListener('keydown', (e) => {
-        if (e.code === 'Space') {
-          e.preventDefault();
-          togglePause();
-        } else if (e.key === 'o' || e.key === 'O') {
-          toggleOrbits();
-        } else if (e.key === 'l' || e.key === 'L') {
-          toggleLabels();
-        } else if (e.key === 'r' || e.key === 'R') {
-          btnReset.click();
+        if (e.key === 'r' || e.key === 'R') {
+          selectOverview();
         }
       });
     })();
