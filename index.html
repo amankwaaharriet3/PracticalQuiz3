@@ -130,14 +130,15 @@
   <div id="hud-header" class="hud-panel">
     <h1>Solar System (A-Frame 3D)</h1>
     <p>
-      Drag to look &middot; <strong>WASD</strong> / Arrows to fly &middot;
-      Scroll to zoom &middot; Click a body below to focus
+      Drag to orbit &middot; Right-drag or <strong>WASD</strong> to pan &middot;
+      Scroll to zoom &middot; Click a body to focus
     </p>
   </div>
 
   <div id="hud-controls" class="hud-panel">
     <button id="btn-pause" class="hud-btn" type="button">Pause Orbits</button>
     <button id="btn-speed" class="hud-btn" type="button">Speed: 1x</button>
+    <button id="btn-orbits" class="hud-btn active" type="button">Orbits: ON</button>
     <button id="btn-labels" class="hud-btn active" type="button">Labels: ON</button>
     <button id="btn-reset" class="hud-btn" type="button">Overview</button>
   </div>
@@ -161,7 +162,9 @@
         paused: false,
         speedMultiplier: 1,
         labelsVisible: true,
-        labels: []
+        orbitsVisible: true,
+        labels: [],
+        dragged: false
       };
       window.SOLAR_STATE = solarState;
 
@@ -296,7 +299,7 @@
           const dist = this.camPos.distanceTo(this.worldPos);
 
           // Keep distant outer-planet labels legible without blowing up up close
-          const factor = Math.max(0.55, Math.min(2.6, dist / 38));
+          const factor = Math.max(0.45, Math.min(3.0, dist / 40));
           const w = this.data.baseScale * 2.2 * factor;
           const h = this.data.baseScale * 0.62 * factor;
           this.sprite.scale.set(w, h, 1);
@@ -526,109 +529,212 @@
         }
       });
 
-      // Mouse wheel zoom + smooth camera focus helper
-      AFRAME.registerComponent('space-camera', {
-        dependencies: ['look-controls'],
-
+      // Smooth spherical orbit + pan + zoom camera focused on the solar system or a selected body
+      AFRAME.registerComponent('solar-orbit-camera', {
         init: function () {
-          this.rig = document.getElementById('camera-rig');
-          this.targetRigPos = null;
-          this.targetLook = null;
+          this.target = new THREE.Vector3(0, 0, 0);
+          this.desiredTarget = new THREE.Vector3(0, 0, 0);
+
+          this.defaultSpherical = { radius: 132, phi: 1.02, theta: 0.0 };
+          this.spherical = { ...this.defaultSpherical };
+          this.desiredSpherical = { ...this.defaultSpherical };
+
           this.focusId = null;
-          this.animating = false;
+          this.followBody = false;
 
-          this.defaultPos = new THREE.Vector3(0, 38, 86);
-          this.defaultLook = new THREE.Vector3(0, 0, 0);
+          this.upVec = new THREE.Vector3(0, 1, 0);
+          this.lookMatrix = new THREE.Matrix4();
+          this.bodyWorldPos = new THREE.Vector3();
+          this.keys = Object.create(null);
 
-          const initAim = () => this.aimAt(this.defaultLook);
-          initAim();
-          requestAnimationFrame(initAim);
-          if (this.el.sceneEl) {
-            this.el.sceneEl.addEventListener('loaded', initAim);
+          this.dragging = false;
+          this.dragMode = 'orbit';
+          this.lastX = 0;
+          this.lastY = 0;
+          this.downX = 0;
+          this.downY = 0;
+
+          this.applyCameraTransform();
+
+          const bindCanvas = () => {
+            const canvas = this.el.sceneEl && this.el.sceneEl.canvas;
+            if (!canvas) return;
+
+            canvas.style.touchAction = 'none';
+            canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+            canvas.addEventListener('pointerdown', (e) => {
+              this.dragging = true;
+              this.dragMode = (e.button === 2 || e.shiftKey) ? 'pan' : 'orbit';
+              this.lastX = e.clientX;
+              this.lastY = e.clientY;
+              this.downX = e.clientX;
+              this.downY = e.clientY;
+              solarState.dragged = false;
+            });
+
+            window.addEventListener('pointermove', (e) => {
+              if (!this.dragging) return;
+              const dx = e.clientX - this.lastX;
+              const dy = e.clientY - this.lastY;
+              this.lastX = e.clientX;
+              this.lastY = e.clientY;
+
+              if (Math.hypot(e.clientX - this.downX, e.clientY - this.downY) > 5) {
+                solarState.dragged = true;
+              }
+
+              if (this.dragMode === 'orbit') {
+                this.desiredSpherical.theta -= dx * 0.0055;
+                this.desiredSpherical.phi = Math.max(
+                  0.08,
+                  Math.min(Math.PI - 0.08, this.desiredSpherical.phi - dy * 0.0055)
+                );
+              } else {
+                this.panByPixels(dx, dy);
+              }
+            });
+
+            window.addEventListener('pointerup', () => {
+              this.dragging = false;
+              setTimeout(() => { solarState.dragged = false; }, 0);
+            });
+
+            canvas.addEventListener('wheel', (e) => {
+              e.preventDefault();
+              const zoomScale = Math.exp(e.deltaY * 0.0011);
+              this.desiredSpherical.radius = Math.max(
+                1.2,
+                Math.min(340, this.desiredSpherical.radius * zoomScale)
+              );
+            }, { passive: false });
+          };
+
+          if (this.el.sceneEl && this.el.sceneEl.canvas) {
+            bindCanvas();
+          } else if (this.el.sceneEl) {
+            this.el.sceneEl.addEventListener('render-target-loaded', bindCanvas);
           }
 
-          window.addEventListener('wheel', (e) => {
-            const cam = this.el.object3D;
-            const forward = new THREE.Vector3(0, 0, -1);
-            forward.applyQuaternion(cam.getWorldQuaternion(new THREE.Quaternion()));
-            const step = e.deltaY * -0.055;
-            this.rig.object3D.position.addScaledVector(forward, step);
-            this.animating = false;
-            this.focusId = null;
-          }, { passive: true });
+          window.addEventListener('keydown', (e) => {
+            this.keys[e.code] = true;
+          });
+          window.addEventListener('keyup', (e) => {
+            this.keys[e.code] = false;
+          });
         },
 
-        aimAt: function (targetVec) {
-          const lc = this.el.components['look-controls'];
-          if (!lc || !lc.yawObject || !lc.pitchObject) return;
-          const pos = this.rig.object3D.position;
-          const dx = targetVec.x - pos.x;
-          const dy = targetVec.y - pos.y;
-          const dz = targetVec.z - pos.z;
-          const yaw = Math.atan2(-dx, -dz);
-          const horiz = Math.hypot(dx, dz);
-          const pitch = Math.atan2(dy, horiz);
-          lc.yawObject.rotation.y = yaw;
-          lc.pitchObject.rotation.x = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, pitch));
-        },
-
-        computeBodyTarget: function (id) {
-          const el = document.getElementById('body-' + id);
-          if (!el) return null;
-          const bodyPos = new THREE.Vector3();
-          el.object3D.getWorldPosition(bodyPos);
-
-          const radiusAttr = parseFloat(el.getAttribute('data-view-dist') || '8');
-          const dir = bodyPos.lengthSq() > 0.01
-            ? bodyPos.clone().normalize()
-            : new THREE.Vector3(0, 0, 1);
-
-          const camOffset = new THREE.Vector3(
-            dir.x * radiusAttr * 0.75 + radiusAttr * 0.55,
-            radiusAttr * 0.52,
-            dir.z * radiusAttr * 0.75 + radiusAttr * 0.85
-          );
-
-          return {
-            rigPos: bodyPos.clone().add(camOffset),
-            lookAt: bodyPos
-          };
+        panByPixels: function (dx, dy) {
+          this.followBody = false;
+          const panSpeed = this.desiredSpherical.radius * 0.0014;
+          const cam = this.el.object3D;
+          const right = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion);
+          const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
+          this.desiredTarget.addScaledVector(right, -dx * panSpeed);
+          this.desiredTarget.addScaledVector(up, dy * panSpeed);
         },
 
         focusBody: function (id) {
-          this.focusId = id;
           if (id === 'overview') {
-            this.targetRigPos = this.defaultPos.clone();
-            this.targetLook = this.defaultLook.clone();
-            this.animating = true;
+            this.focusId = null;
+            this.followBody = false;
+            this.desiredTarget.set(0, 0, 0);
+            this.desiredSpherical.radius = this.defaultSpherical.radius;
+            this.desiredSpherical.phi = this.defaultSpherical.phi;
+            this.desiredSpherical.theta = this.defaultSpherical.theta;
             return;
           }
 
-          const target = this.computeBodyTarget(id);
-          if (!target) return;
-          this.targetRigPos = target.rigPos;
-          this.targetLook = target.lookAt;
-          this.animating = true;
+          const el = document.getElementById('body-' + id);
+          if (!el) return;
+
+          this.focusId = id;
+          this.followBody = true;
+          el.object3D.getWorldPosition(this.desiredTarget);
+
+          const dist = parseFloat(el.getAttribute('data-view-dist') || '8');
+          this.desiredSpherical.radius = dist;
+          this.desiredSpherical.phi = 1.12;
+        },
+
+        applyCameraTransform: function () {
+          const r = this.spherical.radius;
+          const sinPhi = Math.sin(this.spherical.phi);
+          const cosPhi = Math.cos(this.spherical.phi);
+          const sinTheta = Math.sin(this.spherical.theta);
+          const cosTheta = Math.cos(this.spherical.theta);
+
+          const pos = this.el.object3D.position;
+          pos.set(
+            this.target.x + r * sinPhi * sinTheta,
+            this.target.y + r * cosPhi,
+            this.target.z + r * sinPhi * cosTheta
+          );
+
+          this.lookMatrix.lookAt(pos, this.target, this.upVec);
+          this.el.object3D.quaternion.setFromRotationMatrix(this.lookMatrix);
         },
 
         tick: function (time, delta) {
-          if (!this.animating) return;
-          if (this.focusId && this.focusId !== 'overview') {
-            const live = this.computeBodyTarget(this.focusId);
-            if (live) {
-              this.targetRigPos = live.rigPos;
-              this.targetLook = live.lookAt;
+          const dt = Math.min(delta || 16, 100) / 1000;
+
+          // Keyboard pan (WASD / Arrow keys / Q & E)
+          const moveSpeed = Math.max(8, this.desiredSpherical.radius * 0.48) * dt;
+          const forward = new THREE.Vector3(
+            -Math.sin(this.spherical.theta),
+            0,
+            -Math.cos(this.spherical.theta)
+          );
+          const right = new THREE.Vector3(
+            Math.cos(this.spherical.theta),
+            0,
+            -Math.sin(this.spherical.theta)
+          );
+
+          let panned = false;
+          if (this.keys.KeyW || this.keys.ArrowUp) {
+            this.desiredTarget.addScaledVector(forward, moveSpeed);
+            panned = true;
+          }
+          if (this.keys.KeyS || this.keys.ArrowDown) {
+            this.desiredTarget.addScaledVector(forward, -moveSpeed);
+            panned = true;
+          }
+          if (this.keys.KeyA || this.keys.ArrowLeft) {
+            this.desiredTarget.addScaledVector(right, -moveSpeed);
+            panned = true;
+          }
+          if (this.keys.KeyD || this.keys.ArrowRight) {
+            this.desiredTarget.addScaledVector(right, moveSpeed);
+            panned = true;
+          }
+          if (this.keys.KeyE) {
+            this.desiredTarget.y += moveSpeed;
+            panned = true;
+          }
+          if (this.keys.KeyQ) {
+            this.desiredTarget.y -= moveSpeed;
+            panned = true;
+          }
+          if (panned) {
+            this.followBody = false;
+          }
+
+          if (this.followBody && this.focusId) {
+            const bodyEl = document.getElementById('body-' + this.focusId);
+            if (bodyEl) {
+              bodyEl.object3D.getWorldPosition(this.bodyWorldPos);
+              this.desiredTarget.copy(this.bodyWorldPos);
             }
           }
-          if (!this.targetRigPos || !this.targetLook) return;
-          const alpha = Math.min(1, (delta || 16) / 240);
-          this.rig.object3D.position.lerp(this.targetRigPos, alpha);
-          this.aimAt(this.targetLook);
-          if (this.rig.object3D.position.distanceTo(this.targetRigPos) < 0.08) {
-            this.rig.object3D.position.copy(this.targetRigPos);
-            this.aimAt(this.targetLook);
-            this.animating = false;
-          }
+
+          const smooth = 1 - Math.exp(-9.5 * dt);
+          this.target.lerp(this.desiredTarget, smooth);
+          this.spherical.radius += (this.desiredSpherical.radius - this.spherical.radius) * smooth;
+          this.spherical.phi += (this.desiredSpherical.phi - this.spherical.phi) * smooth;
+          this.spherical.theta += (this.desiredSpherical.theta - this.spherical.theta) * smooth;
+
+          this.applyCameraTransform();
         }
       });
     })();
@@ -673,22 +779,20 @@
     <a-light type="ambient" color="#b6c9ee" intensity="0.42"></a-light>
     <a-light type="point" color="#fff3dc" intensity="2.8" distance="0" decay="0" position="0 0 0"></a-light>
 
-    <!-- Camera Rig -->
-    <a-entity id="camera-rig" position="0 38 86">
-      <a-camera
-        id="main-camera"
-        position="0 0 0"
-        fov="65"
-        near="0.2"
-        far="1200"
-        look-controls="pointerLockEnabled: false"
-        wasd-controls="acceleration: 65"
-        space-camera
-      ></a-camera>
-    </a-entity>
+    <!-- Orbit Camera -->
+    <a-camera
+      id="main-camera"
+      position="0 69 112.5"
+      fov="58"
+      near="0.2"
+      far="1400"
+      look-controls="enabled: false"
+      wasd-controls="enabled: false"
+      solar-orbit-camera
+    ></a-camera>
 
     <!-- SUN -->
-    <a-entity id="body-sun" position="0 0 0" data-view-dist="16" sun-glow="size: 20">
+    <a-entity id="body-sun" position="0 0 0" data-view-dist="18" sun-glow="size: 20">
       <a-sphere
         class="clickable"
         data-focus="sun"
@@ -698,18 +802,18 @@
         material="shader: flat; src: #tex-sun"
         axial-spin="speed: 0.12"
       ></a-sphere>
-      <a-entity planet-label="text: Sun; color: #ffb830; baseScale: 3.4; offsetY: 5.9"></a-entity>
+      <a-entity planet-label="text: Sun; color: #ffb830; baseScale: 3.2; offsetY: 5.9"></a-entity>
     </a-entity>
 
     <!-- ORBITAL PATH GUIDES -->
-    <a-ring rotation="-90 0 0" radius-inner="9.46" radius-outer="9.54" segments-theta="128" material="shader: flat; color: #6c88b8; opacity: 0.24; transparent: true; side: double"></a-ring>
-    <a-ring rotation="-90 0 0" radius-inner="13.46" radius-outer="13.54" segments-theta="128" material="shader: flat; color: #6c88b8; opacity: 0.24; transparent: true; side: double"></a-ring>
-    <a-ring rotation="-90 0 0" radius-inner="18.46" radius-outer="18.54" segments-theta="128" material="shader: flat; color: #6c88b8; opacity: 0.24; transparent: true; side: double"></a-ring>
-    <a-ring rotation="-90 0 0" radius-inner="23.96" radius-outer="24.04" segments-theta="128" material="shader: flat; color: #6c88b8; opacity: 0.22; transparent: true; side: double"></a-ring>
-    <a-ring rotation="-90 0 0" radius-inner="32.45" radius-outer="32.55" segments-theta="160" material="shader: flat; color: #6c88b8; opacity: 0.22; transparent: true; side: double"></a-ring>
-    <a-ring rotation="-90 0 0" radius-inner="42.95" radius-outer="43.05" segments-theta="180" material="shader: flat; color: #6c88b8; opacity: 0.22; transparent: true; side: double"></a-ring>
-    <a-ring rotation="-90 0 0" radius-inner="53.45" radius-outer="53.55" segments-theta="200" material="shader: flat; color: #6c88b8; opacity: 0.2; transparent: true; side: double"></a-ring>
-    <a-ring rotation="-90 0 0" radius-inner="62.45" radius-outer="62.55" segments-theta="220" material="shader: flat; color: #6c88b8; opacity: 0.2; transparent: true; side: double"></a-ring>
+    <a-torus class="orbit-path" rotation="90 0 0" radius="9.5" radius-tubular="0.065" segments-radial="6" segments-tubular="140" material="shader: flat; color: #82b4ff; opacity: 0.62; transparent: true"></a-torus>
+    <a-torus class="orbit-path" rotation="90 0 0" radius="13.5" radius-tubular="0.065" segments-radial="6" segments-tubular="150" material="shader: flat; color: #82b4ff; opacity: 0.62; transparent: true"></a-torus>
+    <a-torus class="orbit-path" rotation="90 0 0" radius="18.5" radius-tubular="0.07" segments-radial="6" segments-tubular="160" material="shader: flat; color: #82b4ff; opacity: 0.62; transparent: true"></a-torus>
+    <a-torus class="orbit-path" rotation="90 0 0" radius="24.0" radius-tubular="0.07" segments-radial="6" segments-tubular="170" material="shader: flat; color: #82b4ff; opacity: 0.6; transparent: true"></a-torus>
+    <a-torus class="orbit-path" rotation="90 0 0" radius="32.5" radius-tubular="0.08" segments-radial="6" segments-tubular="190" material="shader: flat; color: #82b4ff; opacity: 0.58; transparent: true"></a-torus>
+    <a-torus class="orbit-path" rotation="90 0 0" radius="43.0" radius-tubular="0.085" segments-radial="6" segments-tubular="210" material="shader: flat; color: #82b4ff; opacity: 0.58; transparent: true"></a-torus>
+    <a-torus class="orbit-path" rotation="90 0 0" radius="53.5" radius-tubular="0.09" segments-radial="6" segments-tubular="220" material="shader: flat; color: #82b4ff; opacity: 0.55; transparent: true"></a-torus>
+    <a-torus class="orbit-path" rotation="90 0 0" radius="62.5" radius-tubular="0.095" segments-radial="6" segments-tubular="240" material="shader: flat; color: #82b4ff; opacity: 0.55; transparent: true"></a-torus>
 
     <!-- MERCURY -->
     <a-entity solar-orbit="speed: 0.24; angle: 28">
@@ -770,7 +874,7 @@
         <a-entity planet-label="text: Earth; color: #54a8ff; baseScale: 2.55; offsetY: 1.45"></a-entity>
 
         <!-- Moon Orbit Ring & Moon -->
-        <a-ring rotation="-90 0 0" radius-inner="2.38" radius-outer="2.42" segments-theta="64" material="shader: flat; color: #9db0d8; opacity: 0.22; transparent: true; side: double"></a-ring>
+        <a-torus class="orbit-path" rotation="90 0 0" radius="2.4" radius-tubular="0.025" segments-radial="6" segments-tubular="72" material="shader: flat; color: #b8c8e8; opacity: 0.58; transparent: true"></a-torus>
         <a-entity solar-orbit="speed: 0.95; angle: 55">
           <a-entity id="body-moon" position="0 0 2.4" data-view-dist="2.4">
             <a-sphere
@@ -892,21 +996,32 @@
     (function () {
       const btnPause = document.getElementById('btn-pause');
       const btnSpeed = document.getElementById('btn-speed');
+      const btnOrbits = document.getElementById('btn-orbits');
       const btnLabels = document.getElementById('btn-labels');
       const btnReset = document.getElementById('btn-reset');
       const planetButtons = document.querySelectorAll('.planet-nav');
+      const orbitPaths = document.querySelectorAll('.orbit-path');
       const speeds = [0.5, 1, 2, 4];
       let speedIndex = 1;
 
-      function getSpaceCamera() {
+      function getOrbitCamera() {
         const camEl = document.getElementById('main-camera');
-        return camEl && camEl.components['space-camera'];
+        return camEl && camEl.components['solar-orbit-camera'];
       }
 
       function togglePause() {
         window.SOLAR_STATE.paused = !window.SOLAR_STATE.paused;
         btnPause.textContent = window.SOLAR_STATE.paused ? 'Resume Orbits' : 'Pause Orbits';
         btnPause.classList.toggle('active', window.SOLAR_STATE.paused);
+      }
+
+      function toggleOrbits() {
+        window.SOLAR_STATE.orbitsVisible = !window.SOLAR_STATE.orbitsVisible;
+        btnOrbits.textContent = window.SOLAR_STATE.orbitsVisible ? 'Orbits: ON' : 'Orbits: OFF';
+        btnOrbits.classList.toggle('active', window.SOLAR_STATE.orbitsVisible);
+        orbitPaths.forEach((el) => {
+          el.setAttribute('visible', window.SOLAR_STATE.orbitsVisible);
+        });
       }
 
       function toggleLabels() {
@@ -916,6 +1031,7 @@
       }
 
       btnPause.addEventListener('click', togglePause);
+      btnOrbits.addEventListener('click', toggleOrbits);
       btnLabels.addEventListener('click', toggleLabels);
 
       btnSpeed.addEventListener('click', () => {
@@ -926,28 +1042,29 @@
 
       btnReset.addEventListener('click', () => {
         planetButtons.forEach((b) => b.classList.remove('active'));
-        const sc = getSpaceCamera();
-        if (sc) sc.focusBody('overview');
+        const cam = getOrbitCamera();
+        if (cam) cam.focusBody('overview');
       });
 
       planetButtons.forEach((btn) => {
         btn.addEventListener('click', () => {
           planetButtons.forEach((b) => b.classList.remove('active'));
           btn.classList.add('active');
-          const sc = getSpaceCamera();
-          if (sc) sc.focusBody(btn.getAttribute('data-target'));
+          const cam = getOrbitCamera();
+          if (cam) cam.focusBody(btn.getAttribute('data-target'));
         });
       });
 
       // Click directly on any planet or Sun in the 3D scene to focus
       document.querySelectorAll('.clickable[data-focus]').forEach((el) => {
         el.addEventListener('click', () => {
+          if (window.SOLAR_STATE.dragged) return;
           const id = el.getAttribute('data-focus');
           planetButtons.forEach((b) => {
             b.classList.toggle('active', b.getAttribute('data-target') === id);
           });
-          const sc = getSpaceCamera();
-          if (sc) sc.focusBody(id);
+          const cam = getOrbitCamera();
+          if (cam) cam.focusBody(id);
         });
       });
 
@@ -955,6 +1072,8 @@
         if (e.code === 'Space') {
           e.preventDefault();
           togglePause();
+        } else if (e.key === 'o' || e.key === 'O') {
+          toggleOrbits();
         } else if (e.key === 'l' || e.key === 'L') {
           toggleLabels();
         } else if (e.key === 'r' || e.key === 'R') {
